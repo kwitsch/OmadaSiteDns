@@ -1,6 +1,5 @@
-.gitignore
-.dockerignore
-.github/
-.goreleaser/
-*.md
-LICENSE
+*
+!cmd
+!internal
+!go.mod
+!go.sum

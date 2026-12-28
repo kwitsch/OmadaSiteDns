@@ -1,0 +1,155 @@
+// Command omadasitedns is a DNS server for the hosts of an Omada site.
+package main
+
+import (
+	"context"
+	"io/fs"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+	_ "time/tzdata" // the image has no time zones for TZ
+
+	"github.com/kwitsch/omadaclient"
+
+	"github.com/kwitsch/OmadaSiteDns/internal/cache"
+	"github.com/kwitsch/OmadaSiteDns/internal/config"
+	"github.com/kwitsch/OmadaSiteDns/internal/crawler"
+	"github.com/kwitsch/OmadaSiteDns/internal/querylog"
+	"github.com/kwitsch/OmadaSiteDns/internal/server"
+)
+
+const (
+	address    = ":53"
+	secretsDir = "/run/secrets"
+
+	// stopTimeout is how long a request to the controller can delay the end of the service.
+	stopTimeout = 5 * time.Second
+)
+
+// Exit codes.
+const (
+	exitOK = iota
+	exitConfig
+	exitController
+	exitCrawler
+	exitServer
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := waitForEnd(ctx, func() int { return run(ctx, os.Environ(), os.DirFS(secretsDir), address) })
+
+	stop()
+	os.Exit(code)
+}
+
+// waitForEnd returns the result of service. After the end of ctx it waits only for stopTimeout,
+// because a request to the controller cannot be canceled.
+func waitForEnd(ctx context.Context, service func() int) int {
+	done := make(chan int, 1)
+
+	go func() { done <- service() }()
+
+	select {
+	case code := <-done:
+		return code
+	case <-ctx.Done():
+	}
+
+	select {
+	case code := <-done:
+		return code
+	case <-time.After(stopTimeout):
+		slog.Warn("stopped without waiting for the controller or the query log")
+
+		return exitOK
+	}
+}
+
+// run serves the site until ctx is done and returns the exit code.
+func run(ctx context.Context, environ []string, secrets fs.FS, address string) int {
+	cfg, err := config.Load(environ, secrets)
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+
+		return exitConfig
+	}
+
+	if cfg.Verbose > 0 {
+		slog.SetLogLoggerLevel(slog.LevelDebug)
+	}
+
+	api, err := omadaclient.NewSiteClient(cfg.Site.URL, cfg.Site.Site, cfg.Site.Username, cfg.Site.Password,
+		cfg.Site.SkipVerify, cfg.Verbose > 1)
+	if err != nil {
+		slog.Error("connect to controller", "error", err)
+
+		return exitController
+	}
+
+	hosts := cache.New()
+
+	crawl, err := crawler.New(api, hosts, cfg.Crawler)
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+
+		return exitConfig
+	}
+
+	queries := querylog.New(cfg.Logger, os.Getenv("HOSTNAME"), hosts)
+	defer queries.Close()
+
+	dnsServer, err := server.Listen(ctx, address, cfg.Server, hosts, queries)
+	if err != nil {
+		slog.Error("server failed", "error", err)
+
+		return exitServer
+	}
+
+	return serve(ctx, dnsServer, crawl)
+}
+
+// serve runs both parts until ctx is done or one of them fails.
+func serve(ctx context.Context, dnsServer *server.Server, crawl *crawler.Crawler) int {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	served, crawled := make(chan error, 1), make(chan error, 1)
+
+	go func() { served <- dnsServer.Serve(ctx) }()
+	go func() { crawled <- crawl.Run(ctx) }()
+
+	var err error
+
+	// The other part ends as well: the crawler closes the session on the controller, the server its ports.
+	select {
+	case err = <-served:
+		stop()
+
+		if crawlErr := <-crawled; crawlErr != nil {
+			slog.Warn("crawler failed", "error", crawlErr)
+		}
+
+		if err != nil {
+			slog.Error("server failed", "error", err)
+
+			return exitServer
+		}
+	case err = <-crawled:
+		stop()
+
+		if serveErr := <-served; serveErr != nil {
+			slog.Warn("server failed", "error", serveErr)
+		}
+
+		if err != nil {
+			slog.Error("crawler failed", "error", err)
+
+			return exitCrawler
+		}
+	}
+
+	return exitOK
+}
