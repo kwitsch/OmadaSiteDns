@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,6 +23,7 @@ type fakeAPI struct {
 	devices  []model.Device
 	details  map[string][]model.DeviceLanClientStat
 
+	mu            sync.Mutex // guards everything: the tests change the data while the crawler runs
 	down          bool
 	open          bool
 	networkReads  int
@@ -40,27 +42,60 @@ func (f *fakeAPI) use() error {
 }
 
 func (f *fakeAPI) GetNetworks() (*[]model.Network, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	f.networkReads++
 
-	return &f.networks, f.use()
+	list := f.networks
+
+	return &list, f.use()
 }
 
 func (f *fakeAPI) GetClients(bool) (*[]model.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	f.clientReads++
 
-	return &f.clients, f.use()
+	list := f.clients
+
+	return &list, f.use()
 }
 
-func (f *fakeAPI) GetDevices(bool) (*[]model.Device, error) { return &f.devices, f.use() }
+func (f *fakeAPI) GetDevices(bool) (*[]model.Device, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	list := f.devices
+
+	return &list, f.use()
+}
 
 func (f *fakeAPI) GetDeviceDetails(d *model.Device) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	f.detailRequest = append(f.detailRequest, d.Mac)
 	d.LanClientStats = f.details[d.Mac]
 
 	return f.use()
 }
 
-func (f *fakeAPI) Close() { f.open = false }
+func (f *fakeAPI) Close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.open = false
+}
+
+// change runs a function that reads or changes the data.
+func (f *fakeAPI) change(update func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	update()
+}
 
 func newAPI() *fakeAPI {
 	return &fakeAPI{
@@ -181,11 +216,13 @@ func TestUpdatesAndOutage(t *testing.T) {
 
 		time.Sleep(10*time.Minute + time.Second)
 
-		if api.networkReads != 11 || api.clientReads != 11 {
-			t.Errorf("%d reads of the networks, %d of the clients", api.networkReads, api.clientReads)
-		}
+		api.change(func() {
+			if api.networkReads != 11 || api.clientReads != 11 {
+				t.Errorf("%d reads of the networks, %d of the clients", api.networkReads, api.clientReads)
+			}
 
-		api.down = true
+			api.down = true
+		})
 
 		time.Sleep(10 * time.Minute)
 
@@ -193,8 +230,10 @@ func TestUpdatesAndOutage(t *testing.T) {
 			t.Errorf("a host is lost after an outage: %q", got)
 		}
 
-		api.down = false
-		api.clients = []model.Client{{Name: "Sensor", IP: "198.51.100.99"}}
+		api.change(func() {
+			api.down = false
+			api.clients = []model.Client{{Name: "Sensor", IP: "198.51.100.99"}}
+		})
 
 		time.Sleep(time.Minute)
 
