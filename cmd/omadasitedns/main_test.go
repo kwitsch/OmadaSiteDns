@@ -1,0 +1,155 @@
+package main
+
+import (
+	"context"
+	"net"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"testing/synctest"
+	"time"
+
+	"github.com/miekg/dns"
+
+	"github.com/kwitsch/OmadaSiteDns/internal/fakeomada"
+)
+
+func environ(url string, more ...string) []string {
+	return append([]string{
+		"OSD_SITE_URL=" + url, "OSD_SITE_SITE=" + fakeomada.Site, "OSD_SITE_USERNAME=" + fakeomada.Username,
+		"OSD_SITE_PASSWORD=" + fakeomada.Password, "OSD_SITE_SKIPVERIFY=True",
+	}, more...)
+}
+
+func startController(t *testing.T) (*fakeomada.Controller, *httptest.Server) {
+	t.Helper()
+
+	controller := fakeomada.New()
+	server := httptest.NewTLSServer(controller)
+	t.Cleanup(server.Close)
+
+	return controller, server
+}
+
+// freeAddress returns a local address that is free for UDP and TCP.
+func freeAddress(t *testing.T) string {
+	t.Helper()
+
+	for range 20 {
+		conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		address := conn.LocalAddr().String()
+		listener, err := net.Listen("tcp", address)
+		conn.Close()
+
+		if err == nil {
+			listener.Close()
+
+			return address
+		}
+	}
+
+	t.Fatal("no free port")
+
+	return ""
+}
+
+func TestService(t *testing.T) {
+	controller, server := startController(t)
+	address := freeAddress(t)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan int, 1)
+
+	go func() {
+		done <- run(ctx, environ(server.URL, "OSD_CRAWLER_CONVERTERS_1_REGEX=ü", "OSD_CRAWLER_CONVERTERS_1_SUBSTITUTE=ue"),
+			fstest.MapFS{}, address)
+	}()
+
+	answer := func(name string) string {
+		response, err := dns.Exchange(new(dns.Msg).SetQuestion(name, dns.TypeA), address)
+		if err != nil || len(response.Answer) == 0 {
+			return ""
+		}
+
+		return response.Answer[0].String()
+	}
+
+	// The gateway is read last.
+	for deadline := time.Now().Add(20 * time.Second); answer("router.home.") == "" && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	for name, ip := range map[string]string{
+		"router.home.": "192.0.2.1", "laptop.home.": "192.0.2.10", "buecherregal.home.": "192.0.2.11",
+	} {
+		if got, want := answer(name), name+"\t300\tIN\tA\t"+ip; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	stop()
+
+	if code := <-done; code != exitOK {
+		t.Errorf("exit code %d", code)
+	}
+
+	if controller.LoggedIn() {
+		t.Error("the session is still open")
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	controller, server := startController(t)
+	address := freeAddress(t)
+
+	if code := run(t.Context(), nil, fstest.MapFS{}, address); code != exitConfig {
+		t.Errorf("without settings: %d", code)
+	}
+
+	if code := run(t.Context(), environ(server.URL, "OSD_SITE_SKIPVERIFY=false"), fstest.MapFS{}, address); code != exitController {
+		t.Errorf("unverified certificate: %d", code)
+	}
+
+	if code := run(t.Context(), environ(server.URL), fstest.MapFS{}, "192.0.2.1:53"); code != exitServer {
+		t.Errorf("address of another host: %d", code)
+	}
+
+	// An empty site name needs no login, so the first failing request is one of the crawler.
+	controller.Down.Store(true)
+
+	noSite := slices.DeleteFunc(environ(server.URL), func(v string) bool { return strings.HasPrefix(v, "OSD_SITE_SITE=") })
+	if code := run(t.Context(), noSite, fstest.MapFS{}, address); code != exitCrawler {
+		t.Errorf("controller fails: %d", code)
+	}
+}
+
+// A controller that does not answer must not keep the container from stopping.
+func TestStopDoesNotWaitForever(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		release := make(chan struct{})
+
+		time.AfterFunc(time.Minute, stop)
+
+		start := time.Now()
+
+		if code := waitForEnd(ctx, func() int {
+			<-release
+
+			return exitCrawler
+		}); code != exitOK {
+			t.Errorf("exit code %d", code)
+		}
+
+		if waited := time.Since(start); waited != time.Minute+stopTimeout {
+			t.Errorf("waited %s", waited)
+		}
+
+		close(release)
+	})
+}

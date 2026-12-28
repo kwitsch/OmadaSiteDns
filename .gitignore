@@ -1,3 +1,4 @@
+/omadasitedns
+*.test
+*.out
 test/
-
-dist/
