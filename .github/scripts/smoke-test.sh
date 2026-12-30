@@ -24,13 +24,13 @@ fail() {
   exit 1
 }
 
-# start [docker run options]: starts the service; the password comes from a Docker secret
+# start [docker run options]: starts the service; the API key comes from a Docker secret
 start() {
   docker rm -f service > /dev/null 2>&1 || true
   docker run -d --name service --add-host controller:host-gateway \
     -p 127.0.0.1:15353:53/udp -p 127.0.0.1:15353:53/tcp \
-    -v "$work/password:/run/secrets/OSD_SITE_PASSWORD:ro" \
-    -e OSD_SITE_URL=https://controller:18043 -e OSD_SITE_SITE=Home -e OSD_SITE_USERNAME=api \
+    -v "$work/apikey:/run/secrets/OSD_SITE_APIKEY:ro" \
+    -e OSD_SITE_URL=https://controller:18043 -e OSD_SITE_SITE=Home \
     "$@" "$image" > /dev/null
 }
 
@@ -38,8 +38,8 @@ query() {
   dig @127.0.0.1 -p 15353 +tries=1 +time=2 "$@"
 }
 
-echo test-password > "$work/password"
-chmod 644 "$work/password"
+echo AK-test > "$work/apikey"
+chmod 644 "$work/apikey"
 
 go build -o "$work/controller" ./internal/fakeomada/serve
 "$work/controller" 0.0.0.0:18043 > "$work/controller.log" 2>&1 &
