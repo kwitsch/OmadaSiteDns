@@ -57,7 +57,7 @@ func TestFields(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 
-	l.cache.Update("laptop.home", netip.MustParseAddr("192.0.2.5"))
+	l.cache.Update(cache.Host{Name: "laptop.home", Addr: netip.MustParseAddr("192.0.2.5")})
 
 	got = l.fields(entry(t, dns.RcodeNameError))
 	if got["ClientName"] != "laptop.home" || got["Reason"] != "Unknown" || got["ResponseType"] != "UNKNOWN" ||

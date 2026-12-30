@@ -25,6 +25,7 @@ type fakeAPI struct {
 
 	mu            sync.Mutex // guards everything: the tests change the data while the crawler runs
 	down          bool
+	detailsDown   bool
 	open          bool
 	networkReads  int
 	clientReads   int
@@ -77,6 +78,11 @@ func (f *fakeAPI) GetDeviceDetails(d *model.Device) error {
 	defer f.mu.Unlock()
 
 	f.detailRequest = append(f.detailRequest, d.Mac)
+
+	if f.detailsDown {
+		return errDown
+	}
+
 	d.LanClientStats = f.details[d.Mac]
 
 	return f.use()
@@ -240,6 +246,58 @@ func TestFixedHosts(t *testing.T) {
 
 	if got := addr(hosts, "dnsnode1"); got != "198.51.100.51" {
 		t.Errorf("host in another network: %q", got)
+	}
+}
+
+// The gateway has the same host name in both networks. A failure to read it must not hold back the clients.
+func TestHostsMove(t *testing.T) {
+	api := newAPI()
+	hosts := cache.New()
+
+	c, err := New(api, hosts, config.Crawler{Network: map[int]config.Network{1: {Name: "IoT", Domain: "home"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.fetchNetworks(); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(names map[string]string) {
+		t.Helper()
+
+		for ip, want := range names {
+			if got, _ := hosts.Name(netip.MustParseAddr(ip)); got != want {
+				t.Errorf("%s is %q, want %q", ip, got, want)
+			}
+		}
+	}
+
+	api.clients = []model.Client{{Name: "Laptop", IP: "192.0.2.10"}, {Name: "Phone", IP: "192.0.2.11"}}
+
+	for range 2 {
+		if err := c.fetchHosts(); err != nil {
+			t.Fatal(err)
+		}
+
+		check(map[string]string{
+			"192.0.2.1": "router.home", "198.51.100.1": "router.home", "192.0.2.10": "laptop.home", "192.0.2.11": "phone.home",
+		})
+	}
+
+	api.clients = []model.Client{{Name: "Laptop", IP: "192.0.2.11"}}
+	api.detailsDown = true
+
+	if err := c.fetchHosts(); !errors.Is(err, errDown) {
+		t.Errorf("error %v", err)
+	}
+
+	check(map[string]string{
+		"192.0.2.1": "router.home", "198.51.100.1": "router.home", "192.0.2.10": "", "192.0.2.11": "laptop.home",
+	})
+
+	if got := addr(hosts, "phone.home"); got != "" {
+		t.Errorf("phone.home still has %s, which laptop.home got", got)
 	}
 }
 
