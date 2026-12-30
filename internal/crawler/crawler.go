@@ -5,7 +5,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/kwitsch/omadaclient/model"
@@ -32,6 +34,7 @@ type Crawler struct {
 	cfg       config.Crawler
 	domains   *domains.Store
 	converter *hostname.Converter
+	fixed     map[string]netip.Addr // hosts with a fixed address by their names, set by addFixed
 }
 
 // New returns a Crawler that stores the hosts in c.
@@ -116,6 +119,8 @@ func (c *Crawler) fetchHosts() error {
 		return fmt.Errorf("read clients: %w", err)
 	}
 
+	c.addFixed()
+
 	for _, client := range *clients {
 		c.add(client.Name, client.IP)
 	}
@@ -156,22 +161,60 @@ func (c *Crawler) fetchGateway() error {
 	return nil
 }
 
+// addFixed adds the configured hosts. Their domains can change with the networks.
+func (c *Crawler) addFixed() {
+	c.fixed = make(map[string]netip.Addr, len(c.cfg.Host))
+
+	for _, n := range slices.Sorted(maps.Keys(c.cfg.Host)) {
+		h := c.cfg.Host[n]
+
+		host, addr, ok := c.resolve(h.Name, h.IP)
+		if !ok {
+			slog.Warn("fixed host ignored, it needs a usable name and an address in a network", "name", h.Name, "ip", h.IP)
+
+			continue
+		}
+
+		c.fixed[host] = addr
+		c.cache.Update(host, addr)
+	}
+}
+
+// add adds a host that the controller reports, unless its name or its address belongs to a fixed host.
 func (c *Crawler) add(name, ip string) {
+	host, addr, ok := c.resolve(name, ip)
+	if !ok {
+		return
+	}
+
+	for fixedHost, fixedAddr := range c.fixed {
+		if host == fixedHost || addr == fixedAddr {
+			slog.Debug("the fixed host takes precedence", "name", host, "ip", addr, "fixed", fixedHost, "address", fixedAddr)
+
+			return
+		}
+	}
+
+	c.cache.Update(host, addr)
+}
+
+// resolve returns the host name for the name and the address of a device.
+func (c *Crawler) resolve(name, ip string) (host string, addr netip.Addr, ok bool) {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil || !addr.Is4() {
 		slog.Debug("host without an IPv4 address", "name", name, "ip", ip)
 
-		return
+		return "", addr, false
 	}
 
 	domain, ok := c.domains.Domain(addr)
 	if !ok {
 		slog.Debug("no network for host", "name", name, "ip", ip)
 
-		return
+		return "", addr, false
 	}
 
-	host := c.converter.Convert(name)
+	host = c.converter.Convert(name)
 	if domain != "" {
 		host += "." + domain
 	}
@@ -179,9 +222,10 @@ func (c *Crawler) add(name, ip string) {
 	if !hostname.Valid(host) {
 		slog.Warn("invalid host name", "name", name, "converted", host)
 
-		return
+		return "", addr, false
 	}
 
 	slog.Debug("host", "name", host, "ip", ip)
-	c.cache.Update(host, addr)
+
+	return host, addr, true
 }

@@ -190,6 +190,59 @@ func TestFirstRound(t *testing.T) {
 	})
 }
 
+// Two hosts share a floating address, and the controller reports either address for the one that has it.
+func TestFixedHosts(t *testing.T) {
+	api := newAPI()
+	cfg := config.Crawler{Host: map[int]config.Host{
+		1: {Name: "DNS Node 1", IP: "192.0.2.51"},
+		2: {Name: "DNS Node 2", IP: "192.0.2.52"},
+		3: {Name: "DNS", IP: "192.0.2.53"},
+	}}
+	hosts := cache.New()
+
+	c, err := New(api, hosts, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.fetchNetworks(); err != nil {
+		t.Fatal(err)
+	}
+
+	for round, clients := range [][]model.Client{
+		{{Name: "DNS Node 1", IP: "192.0.2.53"}, {Name: "DNS Node 2", IP: "192.0.2.52"}},
+		{{Name: "DNS Node 1", IP: "192.0.2.51"}, {Name: "DNS Node 2", IP: "192.0.2.53"}},
+		{{Name: "DNS Node 1", IP: "192.0.2.99"}, {Name: "Other", IP: "192.0.2.51"}},
+		{{Name: "DNS Node 1", IP: "198.51.100.51"}}, // the same name in another network is another host
+	} {
+		api.clients = clients
+
+		if err := c.fetchHosts(); err != nil {
+			t.Fatal(err)
+		}
+
+		for name, want := range map[string]string{
+			"dnsnode1.home": "192.0.2.51", "dnsnode2.home": "192.0.2.52", "dns.home": "192.0.2.53",
+		} {
+			if got := addr(hosts, name); got != want {
+				t.Errorf("round %d: %s is %q, want %q", round, name, got, want)
+			}
+
+			if got, _ := hosts.Name(netip.MustParseAddr(want)); got != name {
+				t.Errorf("round %d: %s is %q, want %q", round, want, got, name)
+			}
+		}
+	}
+
+	if _, ok := hosts.Name(netip.MustParseAddr("192.0.2.99")); ok {
+		t.Error("a second address of a fixed host is served")
+	}
+
+	if got := addr(hosts, "dnsnode1"); got != "198.51.100.51" {
+		t.Errorf("host in another network: %q", got)
+	}
+}
+
 func TestFirstRoundFails(t *testing.T) {
 	api := newAPI()
 	api.down = true

@@ -77,8 +77,9 @@ func testService(t *testing.T, login []string) {
 	done := make(chan int, 1)
 
 	go func() {
-		done <- run(ctx, append(environ(server.URL, "OSD_CRAWLER_CONVERTERS_1_REGEX=ü", "OSD_CRAWLER_CONVERTERS_1_SUBSTITUTE=ue"),
-			login...), fstest.MapFS{}, address)
+		done <- run(ctx, append(environ(server.URL, "OSD_CRAWLER_CONVERTERS_1_REGEX=ü", "OSD_CRAWLER_CONVERTERS_1_SUBSTITUTE=ue",
+			"OSD_CRAWLER_HOST_1_NAME=Laptop", "OSD_CRAWLER_HOST_1_IP=192.0.2.51", // the controller reports 192.0.2.10
+			"OSD_CRAWLER_HOST_2_NAME=DNS Cluster", "OSD_CRAWLER_HOST_2_IP=192.0.2.53"), login...), fstest.MapFS{}, address)
 	}()
 
 	answer := func(name string) string {
@@ -96,7 +97,8 @@ func testService(t *testing.T, login []string) {
 	}
 
 	for name, ip := range map[string]string{
-		"router.home.": "192.0.2.1", "laptop.home.": "192.0.2.10", "buecherregal.home.": "192.0.2.11",
+		"router.home.": "192.0.2.1", "buecherregal.home.": "192.0.2.11",
+		"laptop.home.": "192.0.2.51", "dnscluster.home.": "192.0.2.53",
 	} {
 		if got, want := answer(name), name+"\t300\tIN\tA\t"+ip; got != want {
 			t.Errorf("got %q, want %q", got, want)
