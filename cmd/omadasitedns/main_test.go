@@ -16,11 +16,10 @@ import (
 	"github.com/kwitsch/OmadaSiteDns/internal/fakeomada"
 )
 
+var userLogin = []string{"OSD_SITE_USERNAME=" + fakeomada.Username, "OSD_SITE_PASSWORD=" + fakeomada.Password}
+
 func environ(url string, more ...string) []string {
-	return append([]string{
-		"OSD_SITE_URL=" + url, "OSD_SITE_SITE=" + fakeomada.Site, "OSD_SITE_USERNAME=" + fakeomada.Username,
-		"OSD_SITE_PASSWORD=" + fakeomada.Password, "OSD_SITE_SKIPVERIFY=True",
-	}, more...)
+	return append([]string{"OSD_SITE_URL=" + url, "OSD_SITE_SITE=" + fakeomada.Site, "OSD_SITE_SKIPVERIFY=True"}, more...)
 }
 
 func startController(t *testing.T) (*fakeomada.Controller, *httptest.Server) {
@@ -60,14 +59,26 @@ func freeAddress(t *testing.T) string {
 }
 
 func TestService(t *testing.T) {
+	for name, login := range map[string][]string{
+		"API key": {"OSD_SITE_APIKEY=" + fakeomada.APIKey},
+		"client":  {"OSD_SITE_CLIENTID=" + fakeomada.ClientID, "OSD_SITE_CLIENTSECRET=" + fakeomada.ClientSecret},
+		"user":    userLogin,
+	} {
+		t.Run(name, func(t *testing.T) { testService(t, login) })
+	}
+}
+
+func testService(t *testing.T, login []string) {
+	t.Helper()
+
 	controller, server := startController(t)
 	address := freeAddress(t)
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan int, 1)
 
 	go func() {
-		done <- run(ctx, environ(server.URL, "OSD_CRAWLER_CONVERTERS_1_REGEX=ü", "OSD_CRAWLER_CONVERTERS_1_SUBSTITUTE=ue"),
-			fstest.MapFS{}, address)
+		done <- run(ctx, append(environ(server.URL, "OSD_CRAWLER_CONVERTERS_1_REGEX=ü", "OSD_CRAWLER_CONVERTERS_1_SUBSTITUTE=ue"),
+			login...), fstest.MapFS{}, address)
 	}()
 
 	answer := func(name string) string {
@@ -111,18 +122,22 @@ func TestExitCodes(t *testing.T) {
 		t.Errorf("without settings: %d", code)
 	}
 
-	if code := run(t.Context(), environ(server.URL, "OSD_SITE_SKIPVERIFY=false"), fstest.MapFS{}, address); code != exitController {
+	if code := run(t.Context(), environ(server.URL, append(userLogin, "OSD_SITE_SKIPVERIFY=false")...), fstest.MapFS{}, address); code != exitController {
 		t.Errorf("unverified certificate: %d", code)
 	}
 
-	if code := run(t.Context(), environ(server.URL), fstest.MapFS{}, "192.0.2.1:53"); code != exitServer {
+	if code := run(t.Context(), environ(server.URL, userLogin...), fstest.MapFS{}, "192.0.2.1:53"); code != exitServer {
 		t.Errorf("address of another host: %d", code)
 	}
 
-	// An empty site name needs no login, so the first failing request is one of the crawler.
+	if code := run(t.Context(), environ(server.URL, "OSD_SITE_APIKEY=wrong"), fstest.MapFS{}, address); code != exitController {
+		t.Errorf("wrong API key: %d", code)
+	}
+
+	// With a user, an empty site name needs no login, so the first failing request is one of the crawler.
 	controller.Down.Store(true)
 
-	noSite := slices.DeleteFunc(environ(server.URL), func(v string) bool { return strings.HasPrefix(v, "OSD_SITE_SITE=") })
+	noSite := slices.DeleteFunc(environ(server.URL, userLogin...), func(v string) bool { return strings.HasPrefix(v, "OSD_SITE_SITE=") })
 	if code := run(t.Context(), noSite, fstest.MapFS{}, address); code != exitCrawler {
 		t.Errorf("controller fails: %d", code)
 	}

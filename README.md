@@ -21,8 +21,8 @@ services:
       - "53:53/tcp"
     environment:
       OSD_SITE_URL: https://192.168.0.2
-      OSD_SITE_USERNAME: api-user
-      OSD_SITE_PASSWORD: api-user-password
+      OSD_SITE_SITE: Home
+      OSD_SITE_APIKEY: AK-xxxxxxxx
       OSD_SITE_SKIPVERIFY: "true"
       # replace umlauts
       OSD_CRAWLER_CONVERTERS_1_REGEX: ü
@@ -55,9 +55,12 @@ The service is configured with environment variables. Each of them can also be a
 | Variable                                | Default | Description                                                                                  |
 | --------------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
 | `OSD_SITE_URL`                          |         | **required**, address of the controller, such as `https://192.168.0.2`                       |
-| `OSD_SITE_USERNAME`                     |         | **required**, user name; use a separate account for each application and site                |
-| `OSD_SITE_PASSWORD`                     |         | **required**, password                                                                       |
-| `OSD_SITE_SITE`                         |         | name of the site as shown in the web interface; empty for the site with the ID `Default`     |
+| `OSD_SITE_APIKEY`                       |         | API key of the Open API, see [below](#login)                                                 |
+| `OSD_SITE_CLIENTID`                     |         | client ID of the Open API                                                                    |
+| `OSD_SITE_CLIENTSECRET`                 |         | client secret, required with a client ID                                                     |
+| `OSD_SITE_USERNAME`                     |         | user name for the web API                                                                    |
+| `OSD_SITE_PASSWORD`                     |         | password, required with a user name                                                          |
+| `OSD_SITE_SITE`                         |         | name of the site as shown in the web interface; empty for the default site                   |
 | `OSD_SITE_SKIPVERIFY`                   | `false` | accept any TLS certificate of the controller, see [below](#tls-certificate-of-the-controller) |
 | `OSD_SERVER_UDP`                        | `true`  | answer over UDP                                                                              |
 | `OSD_SERVER_TCP`                        | `true`  | answer over TCP; one of the two has to be enabled                                            |
@@ -72,11 +75,25 @@ The service is configured with environment variables. Each of them can also be a
 | `OSD_LOGGER_TOKEN`                      |         | access token, required with a URL                                                            |
 | `OSD_LOGGER_ORG`                        |         | organization, required with a URL                                                            |
 | `OSD_LOGGER_BUCKET`                     |         | bucket, required with a URL                                                                  |
-| `OSD_VERBOSE`                           | `0`     | `1` logs every host and query, `2` also every response of the controller with session tokens |
+| `OSD_VERBOSE`                           | `0`     | `1` logs every host and query, `2` also every response of the controller with its tokens     |
 
 `<n>` is any number that is unique within its group. Durations need a unit, for example `90s` or `12h`.
 
 The service always listens on port 53. The container runs as the unprivileged user `1001`, which can open that port with the default network settings of Docker, but not with `network_mode: host`.
+
+## Login
+
+Exactly one of these logins is needed:
+
+| Login                                           | API                                                                       | Controller                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------- |
+| `OSD_SITE_APIKEY`                               | [Omada Open API](https://omada-northbound-docs.tplinkcloud.com/)          | 6.4 or later                    |
+| `OSD_SITE_CLIENTID` and `OSD_SITE_CLIENTSECRET` | Omada Open API                                                            | earlier, if it has the Open API |
+| `OSD_SITE_USERNAME` and `OSD_SITE_PASSWORD`     | API of the web interface, which TP-Link does not document                 | without the Open API            |
+
+Create the credential for the Open API in the controller at **Settings > Platform Integration > Open API**, in the mode **API Key** or **Client**, with the permission to view the clients, devices and network configuration of the site. `OSD_SITE_URL` is its **Interface Access Address**. Use a separate credential or user for each application and site.
+
+With the Open API, a controller before 6.2 does not tell which site is the default one: set `OSD_SITE_SITE` if it has more than one.
 
 ## Host names
 
@@ -92,7 +109,7 @@ A host that disconnects keeps its last address until the service restarts. When 
 
 ## TLS certificate of the controller
 
-A controller usually has a self-signed certificate and then needs `OSD_SITE_SKIPVERIFY=true`. The connection is encrypted in that case, but another device in the network can pretend to be the controller and read the password. For a private certificate authority, mount a directory with its certificate and set `SSL_CERT_DIR` to that directory instead.
+A controller usually has a self-signed certificate and then needs `OSD_SITE_SKIPVERIFY=true`. The connection is encrypted in that case, but another device in the network can pretend to be the controller and read the password or credential. For a private certificate authority, mount a directory with its certificate and set `SSL_CERT_DIR` to that directory instead.
 
 ## Query log
 

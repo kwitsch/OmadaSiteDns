@@ -46,9 +46,9 @@ The race detector needs a 48-bit address space on arm64. On a Raspberry Pi it fa
 - A known name without the requested record type is an empty `NOERROR` answer. `NXDOMAIN` would make resolvers treat the name as missing for every type.
 - A slow or unreachable InfluxDB never delays an answer.
 - TLS certificates of the controller are verified unless `OSD_SITE_SKIPVERIFY` is set. Keep the switch: most controllers have a self-signed certificate.
-- Every session on the controller is closed after use, also on shutdown.
-- Never log the password or the InfluxDB token.
-- `omadaclient.SiteClient` is not safe for concurrent use: only the crawler uses it after startup.
+- Every session of the web API on the controller is closed after use, also on shutdown.
+- Never log the password, the API key, the client secret or the InfluxDB token.
+- The clients of `omadaclient` are not safe for concurrent use: only the crawler uses it after startup.
 - Use a released version of `omadaclient`, never a `replace` directive.
 - A new or changed setting is documented in the table in `README.md` in the same change.
 

@@ -87,6 +87,39 @@ func TestSecretsReplaceVariables(t *testing.T) {
 	}
 }
 
+func TestLogins(t *testing.T) {
+	for _, test := range []struct {
+		environ, err string
+		openAPI      bool
+	}{
+		{environ: "OSD_SITE_APIKEY=k", openAPI: true},
+		{environ: "OSD_SITE_CLIENTID=i OSD_SITE_CLIENTSECRET=s", openAPI: true},
+		{environ: "OSD_SITE_USERNAME=u OSD_SITE_PASSWORD=p"},
+		{environ: "", err: "exactly one login"},
+		{environ: "OSD_SITE_APIKEY=k OSD_SITE_USERNAME=u OSD_SITE_PASSWORD=p", err: "exactly one login"},
+		{environ: "OSD_SITE_APIKEY=k OSD_SITE_CLIENTID=i", err: "exactly one login"},
+		{environ: "OSD_SITE_CLIENTID=i", err: "OSD_SITE_CLIENTSECRET is not set"},
+		{environ: "OSD_SITE_CLIENTSECRET=s", err: "OSD_SITE_CLIENTID is not set"},
+	} {
+		got, err := Load(append(strings.Fields(test.environ), "OSD_SITE_URL=https://192.0.2.2"), fstest.MapFS{})
+		if test.err != "" {
+			if err == nil || !strings.Contains(err.Error(), test.err) {
+				t.Errorf("%q: error %v", test.environ, err)
+			}
+
+			continue
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got.Site.OpenAPI() != test.openAPI {
+			t.Errorf("%q: Open API %t", test.environ, got.Site.OpenAPI())
+		}
+	}
+}
+
 type unreadable struct{ fstest.MapFS }
 
 func (unreadable) ReadFile(string) ([]byte, error) { return nil, fs.ErrPermission }

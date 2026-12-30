@@ -30,13 +30,56 @@ type Config struct {
 	Logger  Logger  `koanf:"logger"`
 }
 
-// Site is the Omada site and the login for its controller.
+// Site is the Omada site and the login for its controller: an API key, a client ID with its secret
+// or a user name with its password. The first two are credentials of the Open API.
 type Site struct {
-	URL        string `koanf:"url"`
-	Site       string `koanf:"site"`
-	Username   string `koanf:"username"`
-	Password   string `koanf:"password"`
-	SkipVerify bool   `koanf:"skipverify"`
+	URL          string `koanf:"url"`
+	Site         string `koanf:"site"`
+	APIKey       string `koanf:"apikey"`
+	ClientID     string `koanf:"clientid"`
+	ClientSecret string `koanf:"clientsecret"`
+	Username     string `koanf:"username"`
+	Password     string `koanf:"password"`
+	SkipVerify   bool   `koanf:"skipverify"`
+}
+
+// OpenAPI reports whether the login is a credential of the Open API.
+func (s Site) OpenAPI() bool {
+	return s.APIKey != "" || s.ClientID != ""
+}
+
+// validateLogin checks that exactly one of the logins is set, and that it is complete.
+func (s Site) validateLogin() error {
+	var logins int
+
+	var errs []error
+
+	for _, login := range [][]struct{ name, value string }{
+		{{"SITE_APIKEY", s.APIKey}},
+		{{"SITE_CLIENTID", s.ClientID}, {"SITE_CLIENTSECRET", s.ClientSecret}},
+		{{"SITE_USERNAME", s.Username}, {"SITE_PASSWORD", s.Password}},
+	} {
+		var missing []error
+
+		for _, v := range login {
+			if v.value == "" {
+				missing = append(missing, fmt.Errorf("%s%s is not set", prefix, v.name))
+			}
+		}
+
+		if len(missing) < len(login) {
+			logins++
+
+			errs = append(errs, missing...)
+		}
+	}
+
+	if logins != 1 {
+		return fmt.Errorf("exactly one login is needed: %[1]sSITE_APIKEY, %[1]sSITE_CLIENTID with %[1]sSITE_CLIENTSECRET "+
+			"or %[1]sSITE_USERNAME with %[1]sSITE_PASSWORD", prefix)
+	}
+
+	return errors.Join(errs...)
 }
 
 // Crawler configures how often the controller is asked and how names are built.
@@ -153,7 +196,7 @@ func readSecrets(secrets fs.FS) ([]string, error) {
 }
 
 func (c *Config) validate() error {
-	required := map[string]string{"SITE_URL": c.Site.URL, "SITE_USERNAME": c.Site.Username, "SITE_PASSWORD": c.Site.Password}
+	required := map[string]string{"SITE_URL": c.Site.URL}
 	if c.Logger.Enabled() {
 		required["LOGGER_TOKEN"] = c.Logger.Token
 		required["LOGGER_ORG"] = c.Logger.Org
@@ -166,6 +209,10 @@ func (c *Config) validate() error {
 		if required[name] == "" {
 			errs = append(errs, fmt.Errorf("%s%s is not set", prefix, name))
 		}
+	}
+
+	if err := c.Site.validateLogin(); err != nil {
+		errs = append(errs, err)
 	}
 
 	if !c.Server.UDP && !c.Server.TCP {

@@ -16,7 +16,7 @@ import (
 	"github.com/kwitsch/OmadaSiteDns/internal/hostname"
 )
 
-// API is the part of omadaclient.SiteClient that the crawler uses.
+// API is the part of omadaclient.OpenAPIClient and omadaclient.SiteClient that the crawler uses.
 type API interface {
 	GetNetworks() (*[]model.Network, error)
 	GetClients(detailed bool) (*[]model.Client, error)
@@ -141,7 +141,7 @@ func (c *Crawler) fetchGateway() error {
 			continue
 		}
 
-		// GetDevices(true) of omadaclient v0.1.1 loses the details.
+		// Only the gateway needs its details, so GetDevices does not read them for every device.
 		if err := c.api.GetDeviceDetails(&device); err != nil {
 			return fmt.Errorf("read gateway: %w", err)
 		}

@@ -81,8 +81,7 @@ func run(ctx context.Context, environ []string, secrets fs.FS, address string) i
 		slog.SetLogLoggerLevel(slog.LevelDebug)
 	}
 
-	api, err := omadaclient.NewSiteClient(cfg.Site.URL, cfg.Site.Site, cfg.Site.Username, cfg.Site.Password,
-		cfg.Site.SkipVerify, cfg.Verbose > 1)
+	api, err := connect(cfg.Site, cfg.Verbose > 1)
 	if err != nil {
 		slog.Error("connect to controller", "error", err)
 
@@ -109,6 +108,17 @@ func run(ctx context.Context, environ []string, secrets fs.FS, address string) i
 	}
 
 	return serve(ctx, dnsServer, crawl)
+}
+
+// connect returns a client for the Open API, or for the web API if the login is a user name.
+func connect(site config.Site, verbose bool) (crawler.API, error) {
+	if site.OpenAPI() {
+		return omadaclient.NewOpenAPIClient(site.URL, site.Site, omadaclient.OpenAPICredentials{
+			APIKey: site.APIKey, ClientID: site.ClientID, ClientSecret: site.ClientSecret,
+		}, site.SkipVerify, verbose)
+	}
+
+	return omadaclient.NewSiteClient(site.URL, site.Site, site.Username, site.Password, site.SkipVerify, verbose)
 }
 
 // serve runs both parts until ctx is done or one of them fails.
