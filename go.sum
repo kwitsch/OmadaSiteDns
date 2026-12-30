@@ -20,8 +20,8 @@ github.com/knadh/koanf/providers/env/v2 v2.0.2 h1:nLZ4Ct/i7kXX2Ne8tkwEVThI0HxO6P
 github.com/knadh/koanf/providers/env/v2 v2.0.2/go.mod h1:1g01PE+Ve1gBfWNNw2wmULRP0tc8RJrjn5p2N/jNCIc=
 github.com/knadh/koanf/v2 v2.4.1 h1:MK2JDkLy4UGzEUkW1CCCKQftd9+M+NX8hAZ2axbf/jo=
 github.com/knadh/koanf/v2 v2.4.1/go.mod h1:gRb40VRAbd4iJMYYD5IxZ6hfuopFcXBpc9bbQpZwo28=
-github.com/kwitsch/omadaclient v0.1.1 h1:3A/8jQqc2iL0JnaHYNWhSQjy19TT/K7Y3QGqv26Tkzc=
-github.com/kwitsch/omadaclient v0.1.1/go.mod h1:VcIl2WCvFuni27DbKrUE0p8iN/zfk2F883gD4rTnGQE=
+github.com/kwitsch/omadaclient v0.2.0 h1:489ud9A6P1NeXgaorr3diMbtAjVvxJjodeuL1O3dNLY=
+github.com/kwitsch/omadaclient v0.2.0/go.mod h1:y1uDI3QhqKJla66YtYyWXWeHd/13MC/82/EG1Yrt3Nc=
 github.com/miekg/dns v1.1.74 h1:L8cDl5Wp6b/17P0GWzWj1kikjJZ1iGhoqSwcxpM1Vok=
 github.com/miekg/dns v1.1.74/go.mod h1:ZUqmJcMPWPy+rZbk6jrZnjjQKlVG6rWqurbnm1tD50w=
 github.com/mitchellh/copystructure v1.2.0 h1:vpKXTN4ewci03Vljg/q9QvCGUDttBOGBIa15WveJJGw=
