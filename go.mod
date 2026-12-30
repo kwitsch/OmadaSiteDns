@@ -6,7 +6,7 @@ require (
 	github.com/influxdata/influxdb-client-go/v2 v2.14.0
 	github.com/knadh/koanf/providers/env/v2 v2.0.2
 	github.com/knadh/koanf/v2 v2.4.1
-	github.com/kwitsch/omadaclient v0.2.0
+	github.com/kwitsch/omadaclient v0.2.1
 	github.com/miekg/dns v1.1.74
 	golang.org/x/net v0.65.0
 )
