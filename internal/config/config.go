@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"math"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -88,6 +89,7 @@ type Crawler struct {
 	NetworkInterval time.Duration     `koanf:"networkintervall"`
 	Converters      map[int]Converter `koanf:"converters"`
 	Network         map[int]Network   `koanf:"network"`
+	Host            map[int]Host      `koanf:"host"`
 }
 
 // Converter replaces every match of a regular expression in a client name.
@@ -100,6 +102,12 @@ type Converter struct {
 type Network struct {
 	Name   string `koanf:"name"`
 	Domain string `koanf:"domain"`
+}
+
+// Host is a host with a fixed address, which takes precedence over what the controller reports.
+type Host struct {
+	Name string `koanf:"name"`
+	IP   string `koanf:"ip"`
 }
 
 // Server configures the DNS server.
@@ -243,5 +251,35 @@ func (c *Config) validate() error {
 		}
 	}
 
-	return errors.Join(errs...)
+	return errors.Join(append(errs, c.Crawler.validateHosts()...)...)
+}
+
+// validateHosts checks the hosts with a fixed address. A second name for an address would make its PTR answer ambiguous.
+func (c Crawler) validateHosts() []error {
+	var errs []error
+
+	numbers := make(map[netip.Addr]int, len(c.Host))
+
+	for _, n := range slices.Sorted(maps.Keys(c.Host)) {
+		if c.Host[n].Name == "" {
+			errs = append(errs, fmt.Errorf("%sCRAWLER_HOST_%d_NAME is not set", prefix, n))
+		}
+
+		addr, err := netip.ParseAddr(c.Host[n].IP)
+		if err != nil || !addr.Is4() {
+			errs = append(errs, fmt.Errorf("%sCRAWLER_HOST_%d_IP: %q is not an IPv4 address", prefix, n, c.Host[n].IP))
+
+			continue
+		}
+
+		if first, ok := numbers[addr]; ok {
+			errs = append(errs, fmt.Errorf("%sCRAWLER_HOST_%d_IP: %s is already the address of host %d", prefix, n, addr, first))
+
+			continue
+		}
+
+		numbers[addr] = n
+	}
+
+	return errs
 }

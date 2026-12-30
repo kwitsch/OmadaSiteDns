@@ -71,6 +71,8 @@ The service is configured with environment variables. Each of them can also be a
 | `OSD_CRAWLER_CONVERTERS_<n>_SUBSTITUTE` |         | replacement; it can use groups such as `$1` and needs at least one of `a-z`, `0-9` and `-`   |
 | `OSD_CRAWLER_NETWORK_<n>_NAME`          |         | name of a network that gets another domain, in upper or lower case                           |
 | `OSD_CRAWLER_NETWORK_<n>_DOMAIN`        |         | domain of that network                                                                       |
+| `OSD_CRAWLER_HOST_<n>_NAME`             |         | name of a host with a fixed address, see [below](#fixed-addresses)                           |
+| `OSD_CRAWLER_HOST_<n>_IP`               |         | IPv4 address of that host                                                                    |
 | `OSD_LOGGER_URL`                        |         | InfluxDB 2 server for the query log; without it queries are not logged                       |
 | `OSD_LOGGER_TOKEN`                      |         | access token, required with a URL                                                            |
 | `OSD_LOGGER_ORG`                        |         | organization, required with a URL                                                            |
@@ -106,6 +108,22 @@ A host name is the converted name of the client, followed by the domain of its n
 A client is skipped if the result starts or ends with `-`, has a part with more than 63 characters or more than 253 characters in total. A client without an address in one of the networks is skipped as well. The gateway is served with its address in every network.
 
 A host that disconnects keeps its last address until the service restarts. When the controller cannot be reached, the service keeps answering with the known hosts and tries again at the next interval. Only at startup such a failure stops it.
+
+### Fixed addresses
+
+The controller reports only one address for each client. For a device with more than one, for example a member of a cluster with a floating address, it can be any of them, and it can change with every read. Configure the addresses of such devices:
+
+```yaml
+OSD_CRAWLER_HOST_1_NAME: DNS Node 1
+OSD_CRAWLER_HOST_1_IP: 192.168.0.51
+OSD_CRAWLER_HOST_2_NAME: DNS Node 2
+OSD_CRAWLER_HOST_2_IP: 192.168.0.52
+# the floating address gets its own name
+OSD_CRAWLER_HOST_3_NAME: DNS
+OSD_CRAWLER_HOST_3_IP: 192.168.0.53
+```
+
+The name is converted like the name of a client, and the address has to be in one of the networks. What the controller reports for the same host name or the same address is ignored. A fixed host is served even if the device is not connected.
 
 ## TLS certificate of the controller
 
