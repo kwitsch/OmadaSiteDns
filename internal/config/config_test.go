@@ -45,6 +45,7 @@ func TestAllVariables(t *testing.T) {
 		"OSD_CRAWLER_NETWORK_0_NAME=LAN", "OSD_CRAWLER_NETWORK_0_DOMAIN=Local.",
 		"OSD_CRAWLER_HOST_1_NAME=DNS Node 1", "OSD_CRAWLER_HOST_1_IP=192.0.2.51",
 		"OSD_LOGGER_URL=http://influx", "OSD_LOGGER_TOKEN=t", "OSD_LOGGER_ORG=o", "OSD_LOGGER_BUCKET=b",
+		"OSD_PROMETHEUS_ENABLE=True",
 	}, required...), fstest.MapFS{})
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +63,7 @@ func TestAllVariables(t *testing.T) {
 		Network:         map[int]Network{0: {Name: "LAN", Domain: "Local."}},
 		Host:            map[int]Host{1: {Name: "DNS Node 1", IP: "192.0.2.51"}},
 	}
+	want.Prometheus = Prometheus{Enable: true}
 	want.Logger = Logger{URL: "http://influx", Token: "t", Org: "o", Bucket: "b"}
 
 	if !reflect.DeepEqual(*got, want) {
@@ -152,6 +154,7 @@ func TestInvalidSettings(t *testing.T) {
 		"OSD_CRAWLER_HOST_1_IP=192.0.2.1":                             "OSD_CRAWLER_HOST_1_NAME",
 		"OSD_CRAWLER_HOST_1_NAME=a OSD_CRAWLER_HOST_1_IP=2001:db8::1": "OSD_CRAWLER_HOST_1_IP",
 		"OSD_CRAWLER_HOST_1_NAME=a OSD_CRAWLER_HOST_1_IP=192.0.2.1 OSD_CRAWLER_HOST_2_NAME=b OSD_CRAWLER_HOST_2_IP=192.0.2.1": "OSD_CRAWLER_HOST_2_IP",
+		"OSD_PROMETHEUS_ENABLE=maybe":                     "parse",
 		"OSD_LOGGER_URL=http://influx":                    "OSD_LOGGER_TOKEN",
 		"OSD_LOGGER_URL=http://influx OSD_LOGGER_TOKEN=t": "OSD_LOGGER_BUCKET",
 	} {

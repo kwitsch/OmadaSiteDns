@@ -16,13 +16,15 @@ import (
 	"github.com/kwitsch/OmadaSiteDns/internal/cache"
 	"github.com/kwitsch/OmadaSiteDns/internal/config"
 	"github.com/kwitsch/OmadaSiteDns/internal/crawler"
+	"github.com/kwitsch/OmadaSiteDns/internal/metrics"
 	"github.com/kwitsch/OmadaSiteDns/internal/querylog"
 	"github.com/kwitsch/OmadaSiteDns/internal/server"
 )
 
 const (
-	address    = ":53"
-	secretsDir = "/run/secrets"
+	address        = ":53"
+	metricsAddress = ":4000"
+	secretsDir     = "/run/secrets"
 
 	// stopTimeout is how long a request to the controller can delay the end of the service.
 	stopTimeout = 5 * time.Second
@@ -39,7 +41,7 @@ const (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := waitForEnd(ctx, func() int { return run(ctx, os.Environ(), os.DirFS(secretsDir), address) })
+	code := waitForEnd(ctx, func() int { return run(ctx, os.Environ(), os.DirFS(secretsDir), address, metricsAddress) })
 
 	stop()
 	os.Exit(code)
@@ -69,7 +71,7 @@ func waitForEnd(ctx context.Context, service func() int) int {
 }
 
 // run serves the site until ctx is done and returns the exit code.
-func run(ctx context.Context, environ []string, secrets fs.FS, address string) int {
+func run(ctx context.Context, environ []string, secrets fs.FS, address, metricsAddress string) int {
 	cfg, err := config.Load(environ, secrets)
 	if err != nil {
 		slog.Error("invalid configuration", "error", err)
@@ -100,7 +102,19 @@ func run(ctx context.Context, environ []string, secrets fs.FS, address string) i
 	queries := querylog.New(cfg.Logger, os.Getenv("HOSTNAME"), hosts)
 	defer queries.Close()
 
-	dnsServer, err := server.Listen(ctx, address, cfg.Server, hosts, queries)
+	counters := metrics.New(hosts)
+
+	if cfg.Prometheus.Enable {
+		stop, err := counters.Start(ctx, metricsAddress)
+		if err != nil {
+			slog.Error("server failed", "error", err)
+
+			return exitServer
+		}
+		defer stop()
+	}
+
+	dnsServer, err := server.Listen(ctx, address, cfg.Server, hosts, queries, counters)
 	if err != nil {
 		slog.Error("server failed", "error", err)
 

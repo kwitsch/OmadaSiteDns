@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/kwitsch/OmadaSiteDns/internal/cache"
 	"github.com/kwitsch/OmadaSiteDns/internal/config"
+	"github.com/kwitsch/OmadaSiteDns/internal/metrics"
 )
 
 // start runs a server on a free local port and returns its addresses.
@@ -21,7 +24,7 @@ func start(t *testing.T, cfg config.Server) (udp, tcp string) {
 	hosts := cache.New()
 	hosts.Update("nas.home", netip.MustParseAddr("192.0.2.7"))
 
-	s, err := Listen(t.Context(), "127.0.0.1:0", cfg, hosts, nil)
+	s, err := Listen(t.Context(), "127.0.0.1:0", cfg, hosts, nil, metrics.New(hosts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,17 +113,17 @@ func TestOneProtocol(t *testing.T) {
 func TestPortInUse(t *testing.T) {
 	udp, tcp := start(t, config.Server{UDP: true, TCP: true})
 
-	if _, err := Listen(t.Context(), udp, config.Server{UDP: true}, cache.New(), nil); err == nil {
+	if _, err := Listen(t.Context(), udp, config.Server{UDP: true}, cache.New(), nil, metrics.New(cache.New())); err == nil {
 		t.Error("no error for UDP")
 	}
 
-	if _, err := Listen(t.Context(), tcp, config.Server{UDP: true, TCP: true}, cache.New(), nil); err == nil {
+	if _, err := Listen(t.Context(), tcp, config.Server{UDP: true, TCP: true}, cache.New(), nil, metrics.New(cache.New())); err == nil {
 		t.Error("no error for TCP")
 	}
 }
 
 func TestFailureIsReported(t *testing.T) {
-	s, err := Listen(t.Context(), "127.0.0.1:0", config.Server{UDP: true, TCP: true}, cache.New(), nil)
+	s, err := Listen(t.Context(), "127.0.0.1:0", config.Server{UDP: true, TCP: true}, cache.New(), nil, metrics.New(cache.New()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +149,45 @@ func TestClientAddr(t *testing.T) {
 	} {
 		if got := clientAddr(test.addr).String(); got != test.want {
 			t.Errorf("got %s, want %s", got, test.want)
+		}
+	}
+}
+
+type discard struct{ dns.ResponseWriter }
+
+func (discard) WriteMsg(*dns.Msg) error { return nil }
+func (discard) RemoteAddr() net.Addr    { return &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1)} }
+
+func TestQueriesAreCounted(t *testing.T) {
+	hosts := cache.New()
+	hosts.Update("nas.home", netip.MustParseAddr("192.0.2.7"))
+
+	counters := metrics.New(hosts)
+
+	s, err := Listen(t.Context(), "", config.Server{}, hosts, nil, counters)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, question := range []struct {
+		name  string
+		qtype uint16
+	}{
+		{"nas.home.", dns.TypeA},
+		{"nas.home.", dns.TypeAAAA}, // the name is known, so the empty answer is a hit
+		{"7.2.0.192.in-addr.arpa.", dns.TypePTR},
+		{"other.home.", dns.TypeA},
+		{"8.2.0.192.in-addr.arpa.", dns.TypePTR},
+	} {
+		s.ServeDNS(discard{}, new(dns.Msg).SetQuestion(question.name, question.qtype))
+	}
+
+	recorder := httptest.NewRecorder()
+	counters.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+
+	for _, want := range []string{`last_hour{result="hit"} 3`, `last_hour{result="miss"} 2`} {
+		if !strings.Contains(recorder.Body.String(), want) {
+			t.Errorf("%s is missing in %s", want, recorder.Body)
 		}
 	}
 }
