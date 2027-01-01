@@ -80,8 +80,8 @@ start -e OSD_SITE_SKIPVERIFY=True -e OSD_PROMETHEUS_ENABLE=true
 wait_for_hosts
 query other.home > /dev/null
 output=$(metrics) || fail "no metrics"
-for series in 'cache_entries{type="A"}' 'cache_entries{type="PTR"}' 'queries_total{result="hit"}' 'queries_total{result="miss"}' \
-  'queries_last_hour{result="hit"}' 'queries_last_hour{result="miss"}'; do
+for series in 'cache_entries{type="A"}' 'cache_entries{type="PTR"}' 'queries_last_hour{result="hit"}' 'queries_last_hour{result="miss"}' \
+  'queries_last_24_hours{result="hit"}' 'queries_last_24_hours{result="miss"}'; do
   value=$(awk -v series="omadasitedns_$series" '$1 == series { print $2 }' <<< "$output")
   [ "${value:-0}" -gt 0 ] || fail "$series is missing or 0"
 done

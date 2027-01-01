@@ -149,7 +149,7 @@ func TestMetrics(t *testing.T) {
 		body = string(content)
 	}
 
-	if !strings.Contains(body, `omadasitedns_queries_total{result="hit"} 0`) {
+	if !strings.Contains(body, `omadasitedns_queries_last_hour{result="hit"} 0`) {
 		t.Errorf("got %q", body)
 	}
 

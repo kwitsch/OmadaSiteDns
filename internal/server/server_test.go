@@ -185,7 +185,7 @@ func TestQueriesAreCounted(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	counters.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 
-	for _, want := range []string{`{result="hit"} 3`, `{result="miss"} 2`} {
+	for _, want := range []string{`last_hour{result="hit"} 3`, `last_hour{result="miss"} 2`} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Errorf("%s is missing in %s", want, recorder.Body)
 		}
