@@ -25,6 +25,10 @@ const (
 # TYPE omadasitedns_cache_entries gauge
 omadasitedns_cache_entries{type="A"} %d
 omadasitedns_cache_entries{type="PTR"} %d
+# HELP omadasitedns_queries_total Queries answered since the start. A hit is a known name or address, a miss is not.
+# TYPE omadasitedns_queries_total counter
+omadasitedns_queries_total{result="hit"} %d
+omadasitedns_queries_total{result="miss"} %d
 # HELP omadasitedns_queries_last_hour Queries answered in the last 60 minutes. A hit is a known name or address, a miss is not.
 # TYPE omadasitedns_queries_last_hour gauge
 omadasitedns_queries_last_hour{result="hit"} %d
@@ -44,6 +48,14 @@ const (
 
 type counts struct{ hits, misses uint64 }
 
+func (c *counts) count(hit bool) {
+	if hit {
+		c.hits++
+	} else {
+		c.misses++
+	}
+}
+
 func (c *counts) add(other counts) {
 	c.hits += other.hits
 	c.misses += other.misses
@@ -61,6 +73,7 @@ type Metrics struct {
 	start time.Time
 
 	mu      sync.Mutex
+	total   counts
 	minutes [day]minute // a minute is at its number modulo day
 }
 
@@ -81,15 +94,12 @@ func (m *Metrics) CountQuery(hit bool) {
 		*current = minute{number: now}
 	}
 
-	if hit {
-		current.hits++
-	} else {
-		current.misses++
-	}
+	current.count(hit)
+	m.total.count(hit)
 }
 
-// queries returns the queries of the last hour and of the last 24 hours.
-func (m *Metrics) queries() (lastHour, lastDay counts) {
+// queries returns the queries since the start, of the last hour and of the last 24 hours.
+func (m *Metrics) queries() (total, lastHour, lastDay counts) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -105,7 +115,7 @@ func (m *Metrics) queries() (lastHour, lastDay counts) {
 		}
 	}
 
-	return lastHour, lastDay
+	return m.total, lastHour, lastDay
 }
 
 // minute returns the number of the current minute. It does not depend on changes of the system time.
@@ -116,12 +126,12 @@ func (m *Metrics) minute() int64 {
 // ServeHTTP writes all metrics.
 func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	names, addrs := m.cache.Len()
-	lastHour, lastDay := m.queries()
+	total, lastHour, lastDay := m.queries()
 
 	w.Header().Set("Content-Type", contentType)
 
-	if _, err := fmt.Fprintf(w, format, names, addrs, lastHour.hits, lastHour.misses,
-		lastDay.hits, lastDay.misses); err != nil {
+	if _, err := fmt.Fprintf(w, format, names, addrs, total.hits, total.misses,
+		lastHour.hits, lastHour.misses, lastDay.hits, lastDay.misses); err != nil {
 		slog.Debug("metrics not sent", "error", err)
 	}
 }

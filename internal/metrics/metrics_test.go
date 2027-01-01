@@ -17,6 +17,10 @@ const empty = `# HELP omadasitedns_cache_entries Known hosts by the record type 
 # TYPE omadasitedns_cache_entries gauge
 omadasitedns_cache_entries{type="A"} 0
 omadasitedns_cache_entries{type="PTR"} 0
+# HELP omadasitedns_queries_total Queries answered since the start. A hit is a known name or address, a miss is not.
+# TYPE omadasitedns_queries_total counter
+omadasitedns_queries_total{result="hit"} 0
+omadasitedns_queries_total{result="miss"} 0
 # HELP omadasitedns_queries_last_hour Queries answered in the last 60 minutes. A hit is a known name or address, a miss is not.
 # TYPE omadasitedns_queries_last_hour gauge
 omadasitedns_queries_last_hour{result="hit"} 0
@@ -31,6 +35,10 @@ const filled = `# HELP omadasitedns_cache_entries Known hosts by the record type
 # TYPE omadasitedns_cache_entries gauge
 omadasitedns_cache_entries{type="A"} 1
 omadasitedns_cache_entries{type="PTR"} 2
+# HELP omadasitedns_queries_total Queries answered since the start. A hit is a known name or address, a miss is not.
+# TYPE omadasitedns_queries_total counter
+omadasitedns_queries_total{result="hit"} 2
+omadasitedns_queries_total{result="miss"} 1
 # HELP omadasitedns_queries_last_hour Queries answered in the last 60 minutes. A hit is a known name or address, a miss is not.
 # TYPE omadasitedns_queries_last_hour gauge
 omadasitedns_queries_last_hour{result="hit"} 2
@@ -79,7 +87,7 @@ func TestWindows(t *testing.T) {
 		check := func(wantHour, wantDay counts) {
 			t.Helper()
 
-			if hour, day := m.queries(); hour != wantHour || day != wantDay {
+			if _, hour, day := m.queries(); hour != wantHour || day != wantDay {
 				t.Errorf("after %s: %+v and %+v, want %+v and %+v", time.Since(m.start), hour, day, wantHour, wantDay)
 			}
 		}
@@ -110,6 +118,10 @@ func TestWindows(t *testing.T) {
 
 		time.Sleep(48 * time.Hour)
 		check(counts{}, counts{})
+
+		if total, _, _ := m.queries(); total != (counts{2, 2}) {
+			t.Errorf("total %+v", total)
+		}
 	})
 }
 

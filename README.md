@@ -143,16 +143,18 @@ ports:
   - "9100:4000"
 ```
 
-| Metric                                              | Type  | Description                                                                 |
-| --------------------------------------------------- | ----- | --------------------------------------------------------------------------- |
-| `omadasitedns_cache_entries{type="A"}`              | gauge | known names                                                                 |
-| `omadasitedns_cache_entries{type="PTR"}`            | gauge | known addresses                                                             |
-| `omadasitedns_queries_last_hour{result="hit"}`      | gauge | queries of the last 60 minutes for a known name or address                  |
-| `omadasitedns_queries_last_hour{result="miss"}`     | gauge | queries of the last 60 minutes for an unknown one, answered with `NXDOMAIN` |
-| `omadasitedns_queries_last_24_hours{result="hit"}`  | gauge | queries of the last 24 hours for a known name or address                    |
-| `omadasitedns_queries_last_24_hours{result="miss"}` | gauge | queries of the last 24 hours for an unknown one, answered with `NXDOMAIN`   |
+| Metric                                              | Type    | Description                                                                 |
+| --------------------------------------------------- | ------- | --------------------------------------------------------------------------- |
+| `omadasitedns_cache_entries{type="A"}`              | gauge   | known names                                                                 |
+| `omadasitedns_cache_entries{type="PTR"}`            | gauge   | known addresses                                                             |
+| `omadasitedns_queries_total{result="hit"}`          | counter | queries since the start for a known name or address                         |
+| `omadasitedns_queries_total{result="miss"}`         | counter | queries since the start for an unknown one, answered with `NXDOMAIN`        |
+| `omadasitedns_queries_last_hour{result="hit"}`      | gauge   | queries of the last 60 minutes for a known name or address                  |
+| `omadasitedns_queries_last_hour{result="miss"}`     | gauge   | queries of the last 60 minutes for an unknown one, answered with `NXDOMAIN` |
+| `omadasitedns_queries_last_24_hours{result="hit"}`  | gauge   | queries of the last 24 hours for a known name or address                    |
+| `omadasitedns_queries_last_24_hours{result="miss"}` | gauge   | queries of the last 24 hours for an unknown one, answered with `NXDOMAIN`   |
 
-A query for a known name with another record type, such as `AAAA`, has an empty answer and is a hit. The query values are sliding windows that move every minute. They start at 0 when the service starts. They can go down, so use them directly and not with `rate()` or `increase()`. The endpoint has no login: publish the port only where the metrics may be read.
+A query for a known name with another record type, such as `AAAA`, has an empty answer and is a hit. All query values start at 0 when the service starts. Use the counter with `rate()` and `increase()`. The values for the last hour and the last 24 hours are sliding windows that move every minute; they can go down, so use them directly. The endpoint has no login: publish the port only where the metrics may be read.
 
 ## Development
 
