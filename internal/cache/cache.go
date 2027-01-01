@@ -73,8 +73,8 @@ func (c *Cache) Name(addr netip.Addr) (string, bool) {
 	return name, ok
 }
 
-// Len returns the number of known names and of known addresses. They differ when a host
-// changed its address or an address has more than one name.
+// Len returns the number of known names and of known addresses. They differ when a name
+// has more than one address or an address has more than one name.
 func (c *Cache) Len() (names, addrs int) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
