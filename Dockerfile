@@ -20,6 +20,6 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/omadasitedns /
 
 USER 1001
-EXPOSE 53/udp 53/tcp
+EXPOSE 53/udp 53/tcp 4000/tcp
 
 ENTRYPOINT ["/omadasitedns"]

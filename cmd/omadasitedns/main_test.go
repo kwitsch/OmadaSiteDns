@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -72,14 +74,14 @@ func testService(t *testing.T, login []string) {
 	t.Helper()
 
 	controller, server := startController(t)
-	address := freeAddress(t)
+	address, metricsAddress := freeAddress(t), freeAddress(t)
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan int, 1)
 
 	go func() {
 		done <- run(ctx, append(environ(server.URL, "OSD_CRAWLER_CONVERTERS_1_REGEX=ü", "OSD_CRAWLER_CONVERTERS_1_SUBSTITUTE=ue",
 			"OSD_CRAWLER_HOST_1_NAME=Laptop", "OSD_CRAWLER_HOST_1_IP=192.0.2.51", // the controller reports 192.0.2.10
-			"OSD_CRAWLER_HOST_2_NAME=DNS Cluster", "OSD_CRAWLER_HOST_2_IP=192.0.2.53"), login...), fstest.MapFS{}, address)
+			"OSD_CRAWLER_HOST_2_NAME=DNS Cluster", "OSD_CRAWLER_HOST_2_IP=192.0.2.53"), login...), fstest.MapFS{}, address, metricsAddress)
 	}()
 
 	answer := func(name string) string {
@@ -105,6 +107,12 @@ func testService(t *testing.T, login []string) {
 		}
 	}
 
+	// The endpoint is disabled by default.
+	if conn, err := net.Dial("tcp", metricsAddress); err == nil {
+		conn.Close()
+		t.Error("the metrics are served")
+	}
+
 	stop()
 
 	if code := <-done; code != exitOK {
@@ -116,23 +124,64 @@ func testService(t *testing.T, login []string) {
 	}
 }
 
+func TestMetrics(t *testing.T) {
+	_, server := startController(t)
+	address, metricsAddress := freeAddress(t), freeAddress(t)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan int, 1)
+
+	go func() {
+		done <- run(ctx, environ(server.URL, append(userLogin, "OSD_PROMETHEUS_ENABLE=true")...), fstest.MapFS{},
+			address, metricsAddress)
+	}()
+
+	body := ""
+
+	for deadline := time.Now().Add(20 * time.Second); body == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		response, err := http.Get("http://" + metricsAddress + "/metrics")
+		if err != nil {
+			continue
+		}
+
+		content, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+
+		body = string(content)
+	}
+
+	if !strings.Contains(body, `omadasitedns_queries_total{result="hit"} 0`) {
+		t.Errorf("got %q", body)
+	}
+
+	stop()
+
+	if code := <-done; code != exitOK {
+		t.Errorf("exit code %d", code)
+	}
+}
+
 func TestExitCodes(t *testing.T) {
 	controller, server := startController(t)
-	address := freeAddress(t)
+	address, metricsAddress := freeAddress(t), freeAddress(t)
 
-	if code := run(t.Context(), nil, fstest.MapFS{}, address); code != exitConfig {
+	if code := run(t.Context(), nil, fstest.MapFS{}, address, metricsAddress); code != exitConfig {
 		t.Errorf("without settings: %d", code)
 	}
 
-	if code := run(t.Context(), environ(server.URL, append(userLogin, "OSD_SITE_SKIPVERIFY=false")...), fstest.MapFS{}, address); code != exitController {
+	if code := run(t.Context(), environ(server.URL, append(userLogin, "OSD_SITE_SKIPVERIFY=false")...), fstest.MapFS{}, address, metricsAddress); code != exitController {
 		t.Errorf("unverified certificate: %d", code)
 	}
 
-	if code := run(t.Context(), environ(server.URL, userLogin...), fstest.MapFS{}, "192.0.2.1:53"); code != exitServer {
+	if code := run(t.Context(), environ(server.URL, userLogin...), fstest.MapFS{}, "192.0.2.1:53", metricsAddress); code != exitServer {
 		t.Errorf("address of another host: %d", code)
 	}
 
-	if code := run(t.Context(), environ(server.URL, "OSD_SITE_APIKEY=wrong"), fstest.MapFS{}, address); code != exitController {
+	if code := run(t.Context(), environ(server.URL, append(userLogin, "OSD_PROMETHEUS_ENABLE=true")...), fstest.MapFS{},
+		address, "192.0.2.1:4000"); code != exitServer {
+		t.Errorf("metrics address of another host: %d", code)
+	}
+
+	if code := run(t.Context(), environ(server.URL, "OSD_SITE_APIKEY=wrong"), fstest.MapFS{}, address, metricsAddress); code != exitController {
 		t.Errorf("wrong API key: %d", code)
 	}
 
@@ -140,7 +189,7 @@ func TestExitCodes(t *testing.T) {
 	controller.Down.Store(true)
 
 	noSite := slices.DeleteFunc(environ(server.URL, userLogin...), func(v string) bool { return strings.HasPrefix(v, "OSD_SITE_SITE=") })
-	if code := run(t.Context(), noSite, fstest.MapFS{}, address); code != exitCrawler {
+	if code := run(t.Context(), noSite, fstest.MapFS{}, address, metricsAddress); code != exitCrawler {
 		t.Errorf("controller fails: %d", code)
 	}
 }

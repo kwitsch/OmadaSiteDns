@@ -24,11 +24,12 @@ const prefix = "OSD_"
 // Config holds all settings. The koanf tags name the environment variables:
 // site.url is OSD_SITE_URL.
 type Config struct {
-	Verbose int     `koanf:"verbose"`
-	Site    Site    `koanf:"site"`
-	Crawler Crawler `koanf:"crawler"`
-	Server  Server  `koanf:"server"`
-	Logger  Logger  `koanf:"logger"`
+	Verbose    int        `koanf:"verbose"`
+	Site       Site       `koanf:"site"`
+	Crawler    Crawler    `koanf:"crawler"`
+	Server     Server     `koanf:"server"`
+	Logger     Logger     `koanf:"logger"`
+	Prometheus Prometheus `koanf:"prometheus"`
 }
 
 // Site is the Omada site and the login for its controller: an API key, a client ID with its secret
@@ -123,6 +124,11 @@ type Logger struct {
 	Token  string `koanf:"token"`
 	Org    string `koanf:"org"`
 	Bucket string `koanf:"bucket"`
+}
+
+// Prometheus configures the optional metrics endpoint.
+type Prometheus struct {
+	Enable bool `koanf:"enable"`
 }
 
 // Enabled reports whether queries are logged.

@@ -29,6 +29,10 @@ func TestCache(t *testing.T) {
 		t.Errorf("%s is %q", first, name)
 	}
 
+	if names, addrs := c.Len(); names != 2 || addrs != 2 {
+		t.Errorf("%d names, %d addresses", names, addrs)
+	}
+
 	if name, _ := c.Name(second); name != "host" {
 		t.Errorf("%s is %q", second, name)
 	}

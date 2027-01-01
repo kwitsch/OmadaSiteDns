@@ -77,11 +77,12 @@ The service is configured with environment variables. Each of them can also be a
 | `OSD_LOGGER_TOKEN`                      |         | access token, required with a URL                                                            |
 | `OSD_LOGGER_ORG`                        |         | organization, required with a URL                                                            |
 | `OSD_LOGGER_BUCKET`                     |         | bucket, required with a URL                                                                  |
+| `OSD_PROMETHEUS_ENABLE`                 | `false` | serve metrics for Prometheus on port 4000, see [below](#metrics)                             |
 | `OSD_VERBOSE`                           | `0`     | `1` logs every host and query, `2` also every response of the controller with its tokens     |
 
 `<n>` is any number that is unique within its group. Durations need a unit, for example `90s` or `12h`.
 
-The service always listens on port 53. The container runs as the unprivileged user `1001`, which can open that port with the default network settings of Docker, but not with `network_mode: host`.
+The service always listens on port 53, and on port 4000 if the metrics are enabled. Use the port mapping of Docker for other ports. The container runs as the unprivileged user `1001`, which can open port 53 with the default network settings of Docker, but not with `network_mode: host`.
 
 ## Login
 
@@ -132,6 +133,24 @@ A controller usually has a self-signed certificate and then needs `OSD_SITE_SKIP
 ## Query log
 
 Each query is a point in InfluxDB. The measurement is the value of `HOSTNAME`, which Docker sets to the container ID unless `hostname` is configured. The fields are `ClientIP`, `ClientName`, `QuestionType`, `QuestionName`, `EffectiveTLDP`, `Answer`, `ResponseCode`, `ResponseType`, `Reason`, `DurationMs` and `Application`. Entries are dropped when the database is too slow; answers are never delayed.
+
+## Metrics
+
+With `OSD_PROMETHEUS_ENABLE=true` the service serves metrics for Prometheus over HTTP at `/metrics` on port 4000. Without it the port stays closed. The port is fixed in the container; map it to use another one:
+
+```yaml
+ports:
+  - "9100:4000"
+```
+
+| Metric                                      | Type    | Description                                          |
+| ------------------------------------------- | ------- | ---------------------------------------------------- |
+| `omadasitedns_cache_entries{type="A"}`      | gauge   | known names                                          |
+| `omadasitedns_cache_entries{type="PTR"}`    | gauge   | known addresses                                      |
+| `omadasitedns_queries_total{result="hit"}`  | counter | answered queries for a known name or address          |
+| `omadasitedns_queries_total{result="miss"}` | counter | answered queries for an unknown one, with `NXDOMAIN` |
+
+A query for a known name with another record type, such as `AAAA`, has an empty answer and is a hit. The endpoint has no login: publish the port only where the metrics may be read.
 
 ## Development
 

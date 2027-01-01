@@ -14,6 +14,7 @@ import (
 
 	"github.com/kwitsch/OmadaSiteDns/internal/cache"
 	"github.com/kwitsch/OmadaSiteDns/internal/config"
+	"github.com/kwitsch/OmadaSiteDns/internal/metrics"
 	"github.com/kwitsch/OmadaSiteDns/internal/querylog"
 )
 
@@ -25,16 +26,19 @@ const (
 
 // Server is a DNS server for the hosts in the cache.
 type Server struct {
-	cache *cache.Cache
-	ttl   uint32
-	log   *querylog.Logger
-	udp   net.PacketConn
-	tcp   net.Listener
+	cache   *cache.Cache
+	ttl     uint32
+	log     *querylog.Logger
+	metrics *metrics.Metrics
+	udp     net.PacketConn
+	tcp     net.Listener
 }
 
 // Listen opens the enabled ports at address. Serve has to be called afterwards.
-func Listen(ctx context.Context, address string, cfg config.Server, c *cache.Cache, log *querylog.Logger) (*Server, error) {
-	s := &Server{cache: c, ttl: uint32(cfg.TTL / time.Second), log: log} //nolint:gosec // config limits the TTL
+func Listen(ctx context.Context, address string, cfg config.Server, c *cache.Cache, log *querylog.Logger,
+	m *metrics.Metrics,
+) (*Server, error) {
+	s := &Server{cache: c, ttl: uint32(cfg.TTL / time.Second), log: log, metrics: m} //nolint:gosec // config limits the TTL
 
 	var (
 		listen net.ListenConfig
@@ -117,6 +121,8 @@ func (s *Server) ServeDNS(w dns.ResponseWriter, request *dns.Msg) {
 	if err := w.WriteMsg(response); err != nil {
 		slog.Warn("answer not sent", "error", err)
 	}
+
+	s.metrics.CountQuery(response.Rcode != dns.RcodeNameError)
 
 	client := clientAddr(w.RemoteAddr())
 	question := request.Question[0]
