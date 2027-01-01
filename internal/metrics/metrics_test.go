@@ -68,9 +68,11 @@ func TestOutput(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 
-	// The host changed its address.
-	hosts.Update("nas.home", netip.MustParseAddr("192.0.2.7"))
-	hosts.Update("nas.home", netip.MustParseAddr("192.0.2.8"))
+	// A gateway in two networks with the same domain.
+	hosts.Update(
+		cache.Host{Name: "router.home", Addr: netip.MustParseAddr("192.0.2.1")},
+		cache.Host{Name: "router.home", Addr: netip.MustParseAddr("198.51.100.1")},
+	)
 	m.CountQuery(true)
 	m.CountQuery(true)
 	m.CountQuery(false)

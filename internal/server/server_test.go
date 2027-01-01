@@ -160,7 +160,7 @@ func (discard) RemoteAddr() net.Addr    { return &net.UDPAddr{IP: net.IPv4(192, 
 
 func TestQueriesAreCounted(t *testing.T) {
 	hosts := cache.New()
-	hosts.Update("nas.home", netip.MustParseAddr("192.0.2.7"))
+	hosts.Update(cache.Host{Name: "nas.home", Addr: netip.MustParseAddr("192.0.2.7")})
 
 	counters := metrics.New(hosts)
 
