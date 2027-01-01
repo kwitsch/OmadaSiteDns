@@ -143,14 +143,16 @@ ports:
   - "9100:4000"
 ```
 
-| Metric                                      | Type    | Description                                          |
-| ------------------------------------------- | ------- | ---------------------------------------------------- |
-| `omadasitedns_cache_entries{type="A"}`      | gauge   | known names                                          |
-| `omadasitedns_cache_entries{type="PTR"}`    | gauge   | known addresses                                      |
-| `omadasitedns_queries_total{result="hit"}`  | counter | answered queries for a known name or address          |
-| `omadasitedns_queries_total{result="miss"}` | counter | answered queries for an unknown one, with `NXDOMAIN` |
+| Metric                                          | Type    | Description                                                           |
+| ----------------------------------------------- | ------- | --------------------------------------------------------------------- |
+| `omadasitedns_cache_entries{type="A"}`          | gauge   | known names                                                           |
+| `omadasitedns_cache_entries{type="PTR"}`        | gauge   | known addresses                                                       |
+| `omadasitedns_queries_total{result="hit"}`      | counter | answered queries for a known name or address since the start          |
+| `omadasitedns_queries_total{result="miss"}`     | counter | answered queries for an unknown one, with `NXDOMAIN`, since the start |
+| `omadasitedns_queries_last_hour{result="hit"}`  | gauge   | the same hits, only of the last 60 minutes                            |
+| `omadasitedns_queries_last_hour{result="miss"}` | gauge   | the same misses, only of the last 60 minutes                          |
 
-A query for a known name with another record type, such as `AAAA`, has an empty answer and is a hit. The endpoint has no login: publish the port only where the metrics may be read.
+A query for a known name with another record type, such as `AAAA`, has an empty answer and is a hit. All values start at 0 when the service starts. The values for the last hour have a resolution of one minute; for other periods use PromQL, such as `increase(omadasitedns_queries_total[24h])`. The endpoint has no login: publish the port only where the metrics may be read.
 
 ## Development
 

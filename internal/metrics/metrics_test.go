@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/kwitsch/OmadaSiteDns/internal/cache"
 )
@@ -19,6 +21,10 @@ omadasitedns_cache_entries{type="PTR"} 0
 # TYPE omadasitedns_queries_total counter
 omadasitedns_queries_total{result="hit"} 0
 omadasitedns_queries_total{result="miss"} 0
+# HELP omadasitedns_queries_last_hour Queries answered in the last 60 minutes, with a resolution of one minute.
+# TYPE omadasitedns_queries_last_hour gauge
+omadasitedns_queries_last_hour{result="hit"} 0
+omadasitedns_queries_last_hour{result="miss"} 0
 `
 
 const filled = `# HELP omadasitedns_cache_entries Known hosts by the record type they answer.
@@ -29,6 +35,10 @@ omadasitedns_cache_entries{type="PTR"} 2
 # TYPE omadasitedns_queries_total counter
 omadasitedns_queries_total{result="hit"} 2
 omadasitedns_queries_total{result="miss"} 1
+# HELP omadasitedns_queries_last_hour Queries answered in the last 60 minutes, with a resolution of one minute.
+# TYPE omadasitedns_queries_last_hour gauge
+omadasitedns_queries_last_hour{result="hit"} 2
+omadasitedns_queries_last_hour{result="miss"} 1
 `
 
 func TestOutput(t *testing.T) {
@@ -60,6 +70,45 @@ func TestOutput(t *testing.T) {
 	if got := get(); got != filled {
 		t.Errorf("got %s", got)
 	}
+}
+
+func TestLastHour(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := New(cache.New())
+
+		check := func(wantHits, wantMisses uint64) {
+			t.Helper()
+
+			if _, last := m.queries(); last != (counts{hits: wantHits, misses: wantMisses}) {
+				t.Errorf("after %s: %+v, want %d hits, %d misses", time.Since(m.start), last, wantHits, wantMisses)
+			}
+		}
+
+		m.CountQuery(true)
+		time.Sleep(30 * time.Minute)
+		m.CountQuery(true)
+		m.CountQuery(false)
+		check(2, 1)
+
+		time.Sleep(30*time.Minute - time.Second)
+		check(2, 1)
+
+		time.Sleep(time.Second) // the first query is one hour old
+		check(1, 1)
+
+		m.CountQuery(false) // uses the place of the first query again
+		check(1, 2)
+
+		time.Sleep(30 * time.Minute)
+		check(0, 1)
+
+		time.Sleep(24 * time.Hour)
+		check(0, 0)
+
+		if total, _ := m.queries(); total != (counts{hits: 2, misses: 2}) {
+			t.Errorf("total %+v", total)
+		}
+	})
 }
 
 func TestEndpoint(t *testing.T) {
