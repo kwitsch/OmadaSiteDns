@@ -106,9 +106,9 @@ A host name is the converted name of the client, followed by the domain of its n
 2. The converters are applied in the order of their numbers.
 3. All characters except `a-z`, `0-9` and `-` are removed.
 
-A client is skipped if the result starts or ends with `-`, has a part with more than 63 characters or more than 253 characters in total. A client without an address in one of the networks is skipped as well. The gateway is served with its address in every network.
+A client is skipped if a part of the result between the dots is empty, starts or ends with `-` or has more than 63 characters, or if the result has more than 253 characters in total. A client without an address in one of the networks is skipped as well. The gateway is served with its address in every network.
 
-A host that disconnects keeps its last address until the service restarts. When the controller cannot be reached, the service keeps answering with the known hosts and tries again at the next interval. Only at startup such a failure stops it.
+A host that disconnects keeps its last address until another host gets that address or the service restarts. When the controller cannot be reached, the service keeps answering with the known hosts and tries again at the next interval. Only at startup such a failure stops it.
 
 ### Fixed addresses
 

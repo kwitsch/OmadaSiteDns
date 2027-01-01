@@ -10,12 +10,12 @@ import (
 )
 
 const (
-	maxLength      = 253
-	maxLabelLength = 63
+	maxLength = 253
+	label     = `[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`
 )
 
 var (
-	valid   = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
+	valid   = regexp.MustCompile(`^` + label + `(\.` + label + `)*$`)
 	allowed = regexp.MustCompile(`[a-z0-9-]`)
 	invalid = regexp.MustCompile(`[^a-z0-9-]`)
 )
@@ -64,17 +64,7 @@ func (c *Converter) Convert(name string) string {
 
 // Valid reports whether name can be served as a host name or a domain.
 func Valid(name string) bool {
-	if len(name) > maxLength || !valid.MatchString(name) {
-		return false
-	}
-
-	for label := range strings.SplitSeq(name, ".") {
-		if label == "" || len(label) > maxLabelLength {
-			return false
-		}
-	}
-
-	return true
+	return len(name) <= maxLength && valid.MatchString(name)
 }
 
 // ValidSubstitute reports whether a substitute has at least one character that Convert keeps.

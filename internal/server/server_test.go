@@ -22,7 +22,7 @@ func start(t *testing.T, cfg config.Server) (udp, tcp string) {
 	t.Helper()
 
 	hosts := cache.New()
-	hosts.Update("nas.home", netip.MustParseAddr("192.0.2.7"))
+	hosts.Update(cache.Host{Name: "nas.home", Addr: netip.MustParseAddr("192.0.2.7")})
 
 	s, err := Listen(t.Context(), "127.0.0.1:0", cfg, hosts, nil, metrics.New(hosts))
 	if err != nil {

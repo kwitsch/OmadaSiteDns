@@ -2,9 +2,16 @@
 package cache
 
 import (
+	"maps"
 	"net/netip"
 	"sync"
 )
+
+// Host is a name with its address.
+type Host struct {
+	Name string
+	Addr netip.Addr
+}
 
 // Cache maps names to addresses and back. It is safe for concurrent use.
 type Cache struct {
@@ -21,13 +28,29 @@ func New() *Cache {
 	}
 }
 
-// Update stores a host. A host that is not updated any more keeps its last address.
-func (c *Cache) Update(name string, addr netip.Addr) {
+// Update stores the hosts of one round. A name can have more than one address: all of them lead to the name,
+// and the name leads to the last one. Pass all hosts of a round at once, because what an earlier round stored
+// for the same names and addresses is removed. A host that is not updated any more keeps its last address
+// until another host gets it.
+func (c *Cache) Update(hosts ...Host) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.addrs[name] = addr
-	c.names[addr] = name
+	names := make(map[string]bool, len(hosts))
+	addrs := make(map[netip.Addr]bool, len(hosts))
+
+	for _, h := range hosts {
+		names[h.Name] = true
+		addrs[h.Addr] = true
+	}
+
+	maps.DeleteFunc(c.addrs, func(name string, addr netip.Addr) bool { return names[name] || addrs[addr] })
+	maps.DeleteFunc(c.names, func(addr netip.Addr, name string) bool { return names[name] || addrs[addr] })
+
+	for _, h := range hosts {
+		c.addrs[h.Name] = h.Addr
+		c.names[h.Addr] = h.Name
+	}
 }
 
 // Addr returns the address of a name.

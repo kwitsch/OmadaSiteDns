@@ -119,13 +119,18 @@ func (c *Crawler) fetchHosts() error {
 		return fmt.Errorf("read clients: %w", err)
 	}
 
-	c.addFixed()
+	hosts := c.addFixed(nil)
 
 	for _, client := range *clients {
-		c.add(client.Name, client.IP)
+		hosts = c.add(hosts, client.Name, client.IP)
 	}
 
-	if err := c.fetchGateway(); err != nil {
+	hosts, err = c.fetchGateway(hosts)
+
+	// The clients are stored even if the gateway cannot be read.
+	c.cache.Update(hosts...)
+
+	if err != nil {
 		return err
 	}
 
@@ -134,11 +139,11 @@ func (c *Crawler) fetchHosts() error {
 	return nil
 }
 
-// fetchGateway adds the gateway with its address in every network.
-func (c *Crawler) fetchGateway() error {
+// fetchGateway adds the gateway with its address in every network to hosts. With an error it returns hosts unchanged.
+func (c *Crawler) fetchGateway(hosts []cache.Host) ([]cache.Host, error) {
 	devices, err := c.api.GetDevices(false)
 	if err != nil {
-		return fmt.Errorf("read devices: %w", err)
+		return hosts, fmt.Errorf("read devices: %w", err)
 	}
 
 	for _, device := range *devices {
@@ -148,21 +153,21 @@ func (c *Crawler) fetchGateway() error {
 
 		// Only the gateway needs its details, so GetDevices does not read them for every device.
 		if err := c.api.GetDeviceDetails(&device); err != nil {
-			return fmt.Errorf("read gateway: %w", err)
+			return hosts, fmt.Errorf("read gateway: %w", err)
 		}
 
 		for _, lan := range device.LanClientStats {
-			c.add(device.Name, lan.IP)
+			hosts = c.add(hosts, device.Name, lan.IP)
 		}
 
-		return nil
+		return hosts, nil
 	}
 
-	return nil
+	return hosts, nil
 }
 
-// addFixed adds the configured hosts. Their domains can change with the networks.
-func (c *Crawler) addFixed() {
+// addFixed adds the configured hosts to hosts. Their domains can change with the networks.
+func (c *Crawler) addFixed(hosts []cache.Host) []cache.Host {
 	c.fixed = make(map[string]netip.Addr, len(c.cfg.Host))
 
 	for _, n := range slices.Sorted(maps.Keys(c.cfg.Host)) {
@@ -176,26 +181,28 @@ func (c *Crawler) addFixed() {
 		}
 
 		c.fixed[host] = addr
-		c.cache.Update(host, addr)
+		hosts = append(hosts, cache.Host{Name: host, Addr: addr})
 	}
+
+	return hosts
 }
 
-// add adds a host that the controller reports, unless its name or its address belongs to a fixed host.
-func (c *Crawler) add(name, ip string) {
+// add adds a host that the controller reports to hosts, unless its name or its address belongs to a fixed host.
+func (c *Crawler) add(hosts []cache.Host, name, ip string) []cache.Host {
 	host, addr, ok := c.resolve(name, ip)
 	if !ok {
-		return
+		return hosts
 	}
 
 	for fixedHost, fixedAddr := range c.fixed {
 		if host == fixedHost || addr == fixedAddr {
 			slog.Debug("the fixed host takes precedence", "name", host, "ip", addr, "fixed", fixedHost, "address", fixedAddr)
 
-			return
+			return hosts
 		}
 	}
 
-	c.cache.Update(host, addr)
+	return append(hosts, cache.Host{Name: host, Addr: addr})
 }
 
 // resolve returns the host name for the name and the address of a device.

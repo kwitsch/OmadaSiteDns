@@ -40,14 +40,14 @@ func TestInvalidRule(t *testing.T) {
 func TestValid(t *testing.T) {
 	label := strings.Repeat("a", 63)
 
-	for _, name := range []string{"a", "1", "ab", "a-b.local", label + ".b", strings.Repeat("a.", 126) + "a"} {
+	for _, name := range []string{"a", "1", "ab", "a-b.local", "a--b.c-d", label + ".b", strings.Repeat("a.", 126) + "a"} {
 		if !Valid(name) {
 			t.Errorf("%q is not valid", name)
 		}
 	}
 
 	for _, name := range []string{
-		"", ".local", "-a", "a-", "a.", "a..b", "A", "a b", "a,b", "a_b", "ab!", label + "a", strings.Repeat("a.", 126) + "ab",
+		"", ".local", "-a", "a-", "a.", "a..b", "A", "a b", "a,b", "a_b", "ab!", "a-.b", "a.-b", "a.-.b", label + "a", "b." + label + "a", strings.Repeat("a.", 126) + "ab",
 	} {
 		if Valid(name) {
 			t.Errorf("%q is valid", name)
