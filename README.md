@@ -84,6 +84,10 @@ The service is configured with environment variables. Each of them can also be a
 
 The service always listens on port 53, and on port 4000 if the metrics are enabled. Use the port mapping of Docker for other ports. The container runs as the unprivileged user `1001`, which can open port 53 with the default network settings of Docker, but not with `network_mode: host`.
 
+## Health check
+
+The image has a Docker healthcheck that runs `/omadasitedns healthcheck`. It reads the configuration and asks `127.0.0.1:53` over every enabled protocol. The container is healthy when all of them answer; an invalid configuration or an unanswered query makes the check fail with a non-zero exit code.
+
 ## Login
 
 Exactly one of these logins is needed:
