@@ -56,7 +56,8 @@ func New() *Controller {
 	}
 
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, 0, map[string]any{"omadacId": "cid"})
+		// A number as on a Fusion gateway; other controllers send a string.
+		reply(w, 0, map[string]any{"omadacId": "cid", "apiVer": 3})
 	})
 	mux.HandleFunc("GET /cid/api/v2/loginStatus", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, 0, map[string]any{"login": c.loggedIn.Load()})
