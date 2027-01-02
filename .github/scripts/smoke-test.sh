@@ -50,6 +50,14 @@ wait_for_hosts() {
   fail "no hosts"
 }
 
+wait_for_health() {
+  for _ in $(seq 90); do
+    if [ "$(docker inspect --format '{{.State.Health.Status}}' service)" = healthy ]; then return; fi
+    sleep 1
+  done
+  fail "service is not healthy"
+}
+
 echo AK-test > "$work/apikey"
 chmod 644 "$work/apikey"
 
@@ -73,6 +81,7 @@ done
 grep -Eq '^laptop\.home\.\s+300\s' <<< "$(query +noall +answer laptop.home)" || fail "wrong TTL"
 grep -q 'status: NOERROR' <<< "$(query laptop.home AAAA)" || fail "AAAA of a known name is not empty"
 grep -q 'status: NXDOMAIN' <<< "$(query other.home)" || fail "unknown name exists"
+wait_for_health
 
 echo "Metrics only when enabled"
 if metrics 2> /dev/null; then fail "metrics are served by default"; fi

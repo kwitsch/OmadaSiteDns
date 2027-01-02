@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -12,6 +14,7 @@ import (
 	_ "time/tzdata" // the image has no time zones for TZ
 
 	"github.com/kwitsch/omadaclient"
+	"github.com/miekg/dns"
 
 	"github.com/kwitsch/OmadaSiteDns/internal/cache"
 	"github.com/kwitsch/OmadaSiteDns/internal/config"
@@ -24,10 +27,17 @@ import (
 const (
 	address        = ":53"
 	metricsAddress = ":4000"
+	healthAddress  = "127.0.0.1:53"
 	secretsDir     = "/run/secrets"
+
+	// healthName is in a reserved domain and is only used to see whether the server answers.
+	healthName = "healthcheck.invalid."
 
 	// stopTimeout is how long a request to the controller can delay the end of the service.
 	stopTimeout = 5 * time.Second
+
+	// healthTimeout is how long the healthcheck waits for each enabled protocol.
+	healthTimeout = 2 * time.Second
 )
 
 // Exit codes.
@@ -37,9 +47,14 @@ const (
 	exitController
 	exitCrawler
 	exitServer
+	exitHealth
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(context.Background(), os.Environ(), os.DirFS(secretsDir), healthAddress))
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := waitForEnd(ctx, func() int { return run(ctx, os.Environ(), os.DirFS(secretsDir), address, metricsAddress) })
 
@@ -68,6 +83,55 @@ func waitForEnd(ctx context.Context, service func() int) int {
 
 		return exitOK
 	}
+}
+
+// healthcheck checks that the configured DNS server answers on address and returns the exit code.
+func healthcheck(ctx context.Context, environ []string, secrets fs.FS, address string) int {
+	cfg, err := config.Load(environ, secrets)
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+
+		return exitConfig
+	}
+
+	if err := checkServer(ctx, address, cfg.Server); err != nil {
+		slog.Error("healthcheck failed", "error", err)
+
+		return exitHealth
+	}
+
+	return exitOK
+}
+
+// checkServer asks every enabled protocol for a name that need not exist.
+func checkServer(ctx context.Context, address string, cfg config.Server) error {
+	var errs []error
+
+	for _, transport := range []struct {
+		network string
+		enabled bool
+	}{{"udp", cfg.UDP}, {"tcp", cfg.TCP}} {
+		if !transport.enabled {
+			continue
+		}
+
+		queryCtx, cancel := context.WithTimeout(ctx, healthTimeout)
+		client := &dns.Client{Net: transport.network}
+		response, _, err := client.ExchangeContext(queryCtx, new(dns.Msg).SetQuestion(healthName, dns.TypeA), address)
+		cancel()
+
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", transport.network, err))
+
+			continue
+		}
+
+		if !response.Response {
+			errs = append(errs, fmt.Errorf("%s: not a DNS response", transport.network))
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // run serves the site until ctx is done and returns the exit code.

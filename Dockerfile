@@ -22,4 +22,7 @@ COPY --from=build /out/omadasitedns /
 USER 1001
 EXPOSE 53/udp 53/tcp 4000/tcp
 
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD ["/omadasitedns", "healthcheck"]
+
 ENTRYPOINT ["/omadasitedns"]

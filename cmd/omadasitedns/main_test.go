@@ -160,6 +160,51 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
+func TestHealthcheck(t *testing.T) {
+	for name, more := range map[string][]string{
+		"both protocols": {},
+		"UDP only":       {"OSD_SERVER_UDP=true", "OSD_SERVER_TCP=false"},
+		"TCP only":       {"OSD_SERVER_UDP=false", "OSD_SERVER_TCP=true"},
+	} {
+		t.Run(name, func(t *testing.T) { testHealthcheck(t, more) })
+	}
+}
+
+func testHealthcheck(t *testing.T, more []string) {
+	t.Helper()
+
+	_, server := startController(t)
+	address, metricsAddress := freeAddress(t), freeAddress(t)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan int, 1)
+	settings := append(append([]string{}, userLogin...), more...)
+	env := environ(server.URL, settings...)
+
+	go func() { done <- run(ctx, env, fstest.MapFS{}, address, metricsAddress) }()
+
+	for deadline := time.Now().Add(20 * time.Second); healthcheck(t.Context(), env, fstest.MapFS{}, address) != exitOK; {
+		if time.Now().After(deadline) {
+			t.Fatal("service did not become healthy")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if code := healthcheck(t.Context(), env, fstest.MapFS{}, freeAddress(t)); code != exitHealth {
+		t.Errorf("closed address: exit code %d", code)
+	}
+
+	if code := healthcheck(t.Context(), nil, fstest.MapFS{}, address); code != exitConfig {
+		t.Errorf("without settings: exit code %d", code)
+	}
+
+	stop()
+
+	if code := <-done; code != exitOK {
+		t.Errorf("exit code %d", code)
+	}
+}
+
 func TestExitCodes(t *testing.T) {
 	controller, server := startController(t)
 	address, metricsAddress := freeAddress(t), freeAddress(t)
